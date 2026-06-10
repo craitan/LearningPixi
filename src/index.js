@@ -11,43 +11,47 @@ import {
 import { fromEvent } from "rxjs";
 import { filter, map } from 'rxjs/operators';
 
+function handleError(context, error) {
+  console.error(`[${context}]`, error);
+}
+
 (async () => {
-  const app = new Application(); // This is initializing the app
+  const app = new Application();
 
-  await app.init({
-    background: "#1099bb", // This is for the color of the background
-    resizeTo: window, // This is for the size of the canvas
-    backgroundAlpha: 1, // This is for how dark the color is
-  });
+  try {
+    await app.init({
+      background: "#1099bb",
+      resizeTo: window,
+      backgroundAlpha: 1,
+    });
+  } catch (error) {
+    handleError("App initialization failed", error);
+    return;
+  }
 
-  app.canvas.style.position = "absolute"; // This is for the position of the canvas
+  app.canvas.style.position = "absolute";
 
-  //   // Here we create a form of a rectangle
-  //   const rectangle = new Graphics() // This is initializing the rectangle
-  //     .rect(200, 200, 100, 100) // This is for the size and the form of the rectangle
-  //     .fill({
-  //       color: 0x000000, //This is for the color of the rectangle
-  //       backgroundAlpha: 1.5, // This is for how dark the color is
-  //     });
-
-  // Here we create a form of a text we can add styles colors and etc
   const text = new Text({
     text: "Itsumi Mario",
   });
 
-  //We add img of super Mario here
   let currentPicture = "/imgs/mario_right.png";
-  const texture = await Assets.load(currentPicture);
+  let texture;
+  try {
+    texture = await Assets.load(currentPicture);
+  } catch (error) {
+    handleError("Failed to load initial sprite", error);
+    return;
+  }
 
   const superMario = Sprite.from(texture);
   Object.assign(superMario, {
     width: 40,
     height: 55,
     x: 100,
-    y: app.canvas.height - 55, // Here we put Mario at the bottom of the canvas - 60 is his height
+    y: app.canvas.height - 55,
   });
 
-  //   app.stage.addChild(rectangle);
   app.stage.addChild(text);
   app.stage.addChild(superMario);
 
@@ -59,10 +63,15 @@ import { filter, map } from 'rxjs/operators';
   const gravity = 0.5;
   const jumpPower = -10;
 
+  let cachedTexture = texture;
+
   const click$ = fromEvent(document, "click");
 
-  click$.subscribe((event) => {
-    console.log(`X: ${event.clientX}, Y: ${event.clientY}`);
+  click$.subscribe({
+    next: (event) => {
+      console.log(`X: ${event.clientX}, Y: ${event.clientY}`);
+    },
+    error: (error) => handleError("Click event stream", error),
   });
 
   const keydown$ = fromEvent(document, "keydown");
@@ -72,39 +81,47 @@ import { filter, map } from 'rxjs/operators';
     filter(event => event.key === 'ArrowLeft' || event.key === 'ArrowRight' || (event.key === ' ' && !isJumping)),
     map(event => event.key)
   )
-  .subscribe((key) => {
-    if (key === 'ArrowLeft') {
-      moveLeft = true;
-    } else if (key === 'ArrowRight') {
-      moveRight = true;
-    } else if (key === ' ' && !isJumping) {
-      jumpSpeed = jumpPower;
-      isJumping = true;
-      
-    }
+  .subscribe({
+    next: (key) => {
+      if (key === 'ArrowLeft') {
+        moveLeft = true;
+      } else if (key === 'ArrowRight') {
+        moveRight = true;
+      } else if (key === ' ' && !isJumping) {
+        jumpSpeed = jumpPower;
+        isJumping = true;
+      }
+    },
+    error: (error) => handleError("Keydown event stream", error),
   });
 
   keyup$
   .pipe(
     filter(event => event.key === 'ArrowLeft' || event.key === 'ArrowRight'),
     map(event => event.key)
-  ).subscribe((key) => {
-    if (key === 'ArrowLeft') {
-      moveLeft = false;
-    } else if (key === 'ArrowRight') {
-      moveRight = false;
-    } else if (key === ' ') {
-      jump = false;
-    }
+  ).subscribe({
+    next: (key) => {
+      if (key === 'ArrowLeft') {
+        moveLeft = false;
+      } else if (key === 'ArrowRight') {
+        moveRight = false;
+      } else if (key === ' ') {
+        jump = false;
+      }
+    },
+    error: (error) => handleError("Keyup event stream", error),
   });
 
-  app.ticker.add( async () => {
+  Assets.load(currentPicture)
+    .then((tex) => { cachedTexture = tex; })
+    .catch((error) => handleError("Failed to pre-cache sprite texture", error));
+
+  app.ticker.add(() => {
     if (moveLeft && superMario.x > 0) {
-      // Here we are moving Mario to the left and he cant go out of the canvas
       superMario.x -= 3;
     } else if (
       moveRight &&
-      superMario.x < app.canvas.width - superMario.width // Here we are moving Mario to the right and he cant go out of the canvas
+      superMario.x < app.canvas.width - superMario.width
     ) {
       superMario.x += 3;
     }
@@ -114,16 +131,14 @@ import { filter, map } from 'rxjs/operators';
       jumpSpeed += gravity;
 
       if (superMario.y >= app.canvas.height - superMario.height) {
-        // Here we are making sure Mario is not going out of the top of the canvas
         superMario.y = app.canvas.height - superMario.height;
         isJumping = false;
         jumpSpeed = 0;
       }
     } else {
-      const texture = await Assets.load(currentPicture);
-      superMario.texture = texture;
+      superMario.texture = cachedTexture;
     }
   });
 
   document.body.appendChild(app.canvas);
-})();
+})().catch((error) => handleError("Unhandled error in main", error));
