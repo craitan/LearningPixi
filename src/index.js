@@ -61,8 +61,7 @@ import { filter, map } from 'rxjs/operators';
 
   const click$ = fromEvent(document, "click");
 
-  click$.subscribe((event) => {
-    console.log(`X: ${event.clientX}, Y: ${event.clientY}`);
+  click$.subscribe(() => {
   });
 
   const keydown$ = fromEvent(document, "keydown");
