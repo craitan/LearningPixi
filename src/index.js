@@ -11,31 +11,25 @@ import {
 import { fromEvent } from "rxjs";
 import { filter, map } from 'rxjs/operators';
 
+import { applyGravity, DEFAULT_GRAVITY, DEFAULT_JUMP_POWER } from './physics.js';
+import { moveLeft as calcMoveLeft, moveRight as calcMoveRight, DEFAULT_SPEED } from './movement.js';
+import { isGameKey, processKeyDown, processKeyUp } from './input.js';
+
 (async () => {
-  const app = new Application(); // This is initializing the app
+  const app = new Application();
 
   await app.init({
-    background: "#1099bb", // This is for the color of the background
-    resizeTo: window, // This is for the size of the canvas
-    backgroundAlpha: 1, // This is for how dark the color is
+    background: "#1099bb",
+    resizeTo: window,
+    backgroundAlpha: 1,
   });
 
-  app.canvas.style.position = "absolute"; // This is for the position of the canvas
+  app.canvas.style.position = "absolute";
 
-  //   // Here we create a form of a rectangle
-  //   const rectangle = new Graphics() // This is initializing the rectangle
-  //     .rect(200, 200, 100, 100) // This is for the size and the form of the rectangle
-  //     .fill({
-  //       color: 0x000000, //This is for the color of the rectangle
-  //       backgroundAlpha: 1.5, // This is for how dark the color is
-  //     });
-
-  // Here we create a form of a text we can add styles colors and etc
   const text = new Text({
     text: "Itsumi Mario",
   });
 
-  //We add img of super Mario here
   let currentPicture = "/imgs/mario_right.png";
   const texture = await Assets.load(currentPicture);
 
@@ -44,20 +38,18 @@ import { filter, map } from 'rxjs/operators';
     width: 40,
     height: 55,
     x: 100,
-    y: app.canvas.height - 55, // Here we put Mario at the bottom of the canvas - 60 is his height
+    y: app.canvas.height - 55,
   });
 
-  //   app.stage.addChild(rectangle);
   app.stage.addChild(text);
   app.stage.addChild(superMario);
 
-  let moveLeft = false;
-  let moveRight = false;
-  let jump = false;
-  let isJumping = false;
-  let jumpSpeed = 0;
-  const gravity = 0.5;
-  const jumpPower = -10;
+  let state = {
+    moveLeft: false,
+    moveRight: false,
+    isJumping: false,
+    jumpSpeed: 0,
+  };
 
   const click$ = fromEvent(document, "click");
 
@@ -67,58 +59,47 @@ import { filter, map } from 'rxjs/operators';
 
   const keydown$ = fromEvent(document, "keydown");
   const keyup$ = fromEvent(document, "keyup");
+
   keydown$
   .pipe(
-    filter(event => event.key === 'ArrowLeft' || event.key === 'ArrowRight' || (event.key === ' ' && !isJumping)),
+    filter(event => isGameKey(event.key) && !(event.key === ' ' && state.isJumping)),
     map(event => event.key)
   )
   .subscribe((key) => {
-    if (key === 'ArrowLeft') {
-      moveLeft = true;
-    } else if (key === 'ArrowRight') {
-      moveRight = true;
-    } else if (key === ' ' && !isJumping) {
-      jumpSpeed = jumpPower;
-      isJumping = true;
-      
+    const result = processKeyDown(key, state);
+    state.moveLeft = result.moveLeft;
+    state.moveRight = result.moveRight;
+    if (result.shouldJump) {
+      state.jumpSpeed = DEFAULT_JUMP_POWER;
+      state.isJumping = true;
     }
   });
 
   keyup$
   .pipe(
-    filter(event => event.key === 'ArrowLeft' || event.key === 'ArrowRight'),
+    filter(event => isGameKey(event.key)),
     map(event => event.key)
-  ).subscribe((key) => {
-    if (key === 'ArrowLeft') {
-      moveLeft = false;
-    } else if (key === 'ArrowRight') {
-      moveRight = false;
-    } else if (key === ' ') {
-      jump = false;
-    }
+  )
+  .subscribe((key) => {
+    const result = processKeyUp(key, state);
+    state.moveLeft = result.moveLeft;
+    state.moveRight = result.moveRight;
   });
 
-  app.ticker.add( async () => {
-    if (moveLeft && superMario.x > 0) {
-      // Here we are moving Mario to the left and he cant go out of the canvas
-      superMario.x -= 3;
-    } else if (
-      moveRight &&
-      superMario.x < app.canvas.width - superMario.width // Here we are moving Mario to the right and he cant go out of the canvas
-    ) {
-      superMario.x += 3;
+  app.ticker.add(async () => {
+    const maxX = app.canvas.width - superMario.width;
+    if (state.moveLeft) {
+      superMario.x = calcMoveLeft(superMario.x, DEFAULT_SPEED);
+    } else if (state.moveRight) {
+      superMario.x = calcMoveRight(superMario.x, DEFAULT_SPEED, maxX);
     }
 
-    if (isJumping) {
-      superMario.y += jumpSpeed;
-      jumpSpeed += gravity;
-
-      if (superMario.y >= app.canvas.height - superMario.height) {
-        // Here we are making sure Mario is not going out of the top of the canvas
-        superMario.y = app.canvas.height - superMario.height;
-        isJumping = false;
-        jumpSpeed = 0;
-      }
+    if (state.isJumping) {
+      const groundY = app.canvas.height - superMario.height;
+      const physics = applyGravity(superMario.y, state.jumpSpeed, DEFAULT_GRAVITY, groundY);
+      superMario.y = physics.y;
+      state.jumpSpeed = physics.jumpSpeed;
+      state.isJumping = physics.isJumping;
     } else {
       const texture = await Assets.load(currentPicture);
       superMario.texture = texture;
